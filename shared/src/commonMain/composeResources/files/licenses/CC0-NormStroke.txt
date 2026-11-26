@@ -1,0 +1,4 @@
+NormStroke (https://github.com/octycs/norm-stroke) is marked with CC0 1.0 Universal.
+To view a copy of this license, visit https://creativecommons.org/publicdomain/zero/1.0/
+
+kfdr strokes, slants and extends it into normstroke_slanted.ttf; see tools/lettering in the source.

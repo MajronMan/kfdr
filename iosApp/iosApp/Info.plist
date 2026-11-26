@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>CFBundleDisplayName</key>
+	<string>kfdr</string>
+	<key>NSCameraUsageDescription</key>
+	<string>kfdr photographs where you put things. Photos stay inside the app and never go to your photo library.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>kfdr can be locked with Face ID or your passcode.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>kfdr saves where a photo was taken and points you back to it. Your location never leaves this device.</string>
+</dict>
+</plist>
