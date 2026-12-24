@@ -66,3 +66,14 @@ dialogs and menus, the logo).
 - `./gradlew :shared:connectedAndroidDeviceTest`: the Android image-processing tests. Needs a
   device or emulator.
 - `./gradlew check`: the above host tests, lint, and the network-permission check.
+
+## Releasing
+
+Raise both `versionName` and `versionCode` in
+[`androidApp/build.gradle.kts`](androidApp/build.gradle.kts) and merge to `main`. The
+[release workflow](.github/workflows/release.yml) runs the Android host tests and lint, builds a
+signed APK, and publishes it as GitHub release `v<versionName>`. Merges that leave `versionName`
+alone release nothing.
+
+The workflow signs with the repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Local
+release builds read the same key from `keystore.properties`, and are left unsigned without it.

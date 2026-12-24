@@ -1,0 +1,98 @@
+# Publishes a signed APK as a GitHub release when a push to main changes versionName.
+# See "Releasing" in README.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The version check reads earlier tags.
+          persist-credentials: false
+
+      - name: Check whether this version is new
+        id: version
+        run: |
+          file=androidApp/build.gradle.kts
+          code_in() { sed -nE 's/^ *versionCode = ([0-9]+).*/\1/p'; }
+          name=$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' "$file")
+          code=$(code_in < "$file")
+          if [[ ! $name =~ ^[0-9]+(\.[0-9]+)+$ || -z $code ]]; then
+            echo "::error file=$file::Can't read versionName or versionCode"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$name" > /dev/null; then
+            echo "v$name is already released; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if previous=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null); then
+            previous_code=$(git show "$previous:$file" | code_in)
+            if (( code <= previous_code )); then
+              echo "::error file=$file::versionCode must be above $previous_code ($previous), or phones refuse the update"
+              exit 1
+            fi
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      # The JDK that gradle/gradle-daemon-jvm.properties asks for.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.version.outputs.name
+        with:
+          distribution: zulu
+          java-version: 21
+          cache: gradle
+
+      - name: Test
+        if: steps.version.outputs.name
+        run: ./gradlew :shared:testAndroidHostTest :androidApp:check
+
+      - name: Build signed APK
+        if: steps.version.outputs.name
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z $KEYSTORE_BASE64 || -z $KEYSTORE_PASSWORD ]]; then
+            echo "::error::Set the KEYSTORE_BASE64 and KEYSTORE_PASSWORD repository secrets"
+            exit 1
+          fi
+          trap 'rm -f "$RUNNER_TEMP/upload.jks" keystore.properties' EXIT
+          umask 077
+          base64 -d <<< "$KEYSTORE_BASE64" > "$RUNNER_TEMP/upload.jks"
+          password=${KEYSTORE_PASSWORD//\\/\\\\} # .properties files treat \ as an escape.
+          printf '%s\n' "storeFile=$RUNNER_TEMP/upload.jks" "storePassword=$password" \
+            "keyAlias=upload" "keyPassword=$password" > keystore.properties
+          # No configuration cache: it would write the passwords to disk.
+          ./gradlew --no-configuration-cache :androidApp:assembleRelease
+
+      # Phones only accept an update signed with the same key as the installed version.
+      - name: Verify the signing key
+        if: steps.version.outputs.name
+        env:
+          CERT_SHA256: 425410098e2dc23d94cf50c0c84a7109d7d085f6bb218009c0fa35cc857c3132
+        run: |
+          apksigner=$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs androidApp/build/outputs/apk/release/androidApp-release.apk | tee certs.txt
+          grep -q "certificate SHA-256 digest: $CERT_SHA256" certs.txt
+
+      - name: Publish
+        if: steps.version.outputs.name
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          mv androidApp/build/outputs/apk/release/androidApp-release.apk "kfdr-$VERSION.apk"
+          gh release create "v$VERSION" "kfdr-$VERSION.apk" \
+            --target "$GITHUB_SHA" --title "kfdr $VERSION" --generate-notes
